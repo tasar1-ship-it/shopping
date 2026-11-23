@@ -126,13 +126,14 @@ input::placeholder{color:var(--muted)}
 
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script>
 
 // Shopping List - rebuilt from scratch, 12 November 2026.
 // One file, plain old-style JavaScript (var and function only) so it runs on any iPhone.
 // The list lives on the phone (localStorage); the online database holds a backup of it and
 // carries lists sent from one phone to the other.
-var BUILD='n5';
+var BUILD='n6';
 
 // ---- Errors are shown, never swallowed silently ----
 window.onerror=function(msg,src,line){try{showErr('Error: '+msg+' (line '+line+')');}catch(e){}};
@@ -145,7 +146,9 @@ function gone(el){try{if(el&&el.parentNode)el.parentNode.removeChild(el);}catch(
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 
 // ---- Online database ----
-var fbUp=false,db=null,online=false;
+// fbUp turns true only once this phone has signed in and its ID is linked to that sign-in
+// (see fbStart below), so nothing reads or writes the database before the rules would allow it.
+var fbUp=false,fbLib=false,fbUid='',fbNote='',db=null,online=false;
 try{
   if(typeof firebase==='undefined')throw new Error('database library not loaded');
   firebase.initializeApp({
@@ -158,8 +161,8 @@ try{
     appId:"1:359151999312:web:a610c1cf88d36acad6b455"
   });
   db=firebase.database();
-  fbUp=true;
-}catch(e){fbUp=false;}
+  fbLib=true;
+}catch(e){fbLib=false;}
 
 // ---- This phone's ID (made once, kept on the phone) ----
 function getDevId(){
@@ -172,6 +175,42 @@ function getDevId(){
   return id;
 }
 var devId=getDevId();
+
+// ---- Sign-in and the link between this phone's ID and its sign-in ----
+// The database only lets a phone at its own list, inbox and voice log once owners/<phone ID> holds
+// that phone's anonymous sign-in. The first phone to claim an ID keeps it.
+function fbStart(){
+  if(!fbLib)return;
+  var au=null;
+  try{au=firebase.auth();}catch(e){au=null;}
+  if(!au){fbNoSignIn();return;}
+  try{
+    au.onAuthStateChanged(function(u){
+      if(u){if(!fbUid){fbUid=u.uid;fbClaim();}return;}
+      au.signInAnonymously().then(null,function(){fbNoSignIn();});
+    });
+  }catch(e){fbNoSignIn();}
+}
+function fbNoSignIn(){
+  // Sign-in is not available: carry on as before. This works only while the database is still open.
+  if(fbUp||fbUid)return;
+  fbNote='not signed in';fbGo();
+}
+var fbRetried=false;
+function fbClaim(){
+  try{
+    db.ref('owners/'+devId).set(fbUid,function(err){
+      // One retry: a refusal straight after sign-in can mean the database had not yet seen the sign-in
+      if(err&&!fbRetried){fbRetried=true;setTimeout(fbClaim,3000);return;}
+      if(err){fbNote='locked';renderHead();showErr('This phone cannot reach its online list: its ID '+devId+' is linked to another sign-in. The list on this phone still works.');return;}
+      fbNote='';fbGo();
+    });
+  }catch(e){fbNoSignIn();}
+}
+function fbGo(){
+  if(fbUp)return;
+  fbUp=true;ldCloud();listenInbox();renderHead();
+}
 
 // ---- Which shop section an item belongs to ----
 // Sections in the order single words are tried; phrases (with a space) always win over single words.
@@ -350,21 +389,29 @@ function syncFromPhone(){
   return false;
 }
 
+var hadLocal=false;
 function ld(){
   // The list on this phone is the master copy. The online copy is only a backup: it is used
   // when this phone has no list of its own, and never overwrites a list that is here.
-  var hadLocal=false,waiting=false;
   try{
     var raw=localStorage.getItem('sl3_s');
     var b=JSON.parse(raw);
     if(b&&typeof b.length==='number'){shop=clean(b);hadLocal=true;lastRaw=raw;}
   }catch(e){}
   fixUid();
+  // No list here: mark at once that the backup must be read first. Sign-in may take a while or not
+  // happen before the page closes, and a list typed meanwhile must never later overwrite the backup.
+  if(!hadLocal){try{localStorage.setItem('sl3_wait','1');}catch(e){}}
   try{
     // If the previous app has never run on this phone it would empty the list on its first start
     if(localStorage.getItem('sl3_ver')===null)localStorage.setItem('sl3_ver',OLD_APP_V);
-    waiting=localStorage.getItem('sl3_wait')==='1';
   }catch(e){}
+}
+function ldCloud(){
+  // Runs once the database may be used (after sign-in). The waiting mark is read only now,
+  // because it survives closing the page and must win over a list typed in the meantime.
+  var waiting=false;
+  try{waiting=localStorage.getItem('sl3_wait')==='1';}catch(e){}
   if(!fbUp)return;
   if(hadLocal&&!waiting){canPush=true;pushCloud();return;}
   // No list of its own yet: fetch the backup first. Until it has been read, nothing is written over it,
@@ -514,7 +561,7 @@ function renderHead(){
   var t=getTarget();
   var h='<span class="sync-dot'+(online?' on':'')+'"></span>My ID: <span class="id-code">'+esc(devId)+'</span>';
   if(t)h+='<span>Sends to: <span class="id-code">'+esc(t)+'</span></span>';
-  h+='<span class="diag">'+BUILD+' &middot; '+(fbUp?(online?'online':'offline'):'no database')+(hasSR?'':' &middot; no voice')+'</span>';
+  h+='<span class="diag">'+BUILD+' &middot; '+(fbNote==='locked'?'locked':(fbUp?(online?'online':'offline'):(fbLib?'signing in':'no database')))+(fbNote==='not signed in'?' &middot; not signed in':'')+(hasSR?'':' &middot; no voice')+'</span>';
   setHTML('idbar',h);
   setHTML('tabs','<button class="tb'+(tab==='shopping'?' a':'')+'" onclick="sTab(\'shopping\')">Shopping'+(nA?' <span class="bg">'+nA+'</span>':'')+'</button>'
     +'<button class="tb'+(tab==='completed'?' a':'')+'" onclick="sTab(\'completed\')">Completed'+(nD?' <span class="bm">'+nD+'</span>':'')+'</button>');
@@ -1043,7 +1090,7 @@ document.addEventListener('visibilitychange',function(){if(document.visibilitySt
 
 // ---- Start ----
 ld();
-listenInbox();
+fbStart();
 R();
 checkBuild();
 
