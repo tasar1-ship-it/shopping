@@ -24,8 +24,12 @@ input::placeholder{color:var(--muted)}
 @keyframes bl{0%,100%{opacity:1}50%{opacity:.3}}
 .hd{background:var(--bg);padding:48px 20px 0;border-radius:0 0 24px 24px;border-bottom:.5px solid var(--line)}
 .ht{margin-bottom:14px}
-.ti{font-size:28px;font-weight:700;color:var(--text);letter-spacing:-.02em;line-height:1.1}
-.su{font-size:11px;color:var(--muted);margin-top:2px;letter-spacing:.04em}
+.ti{font-size:28px;font-weight:700;color:var(--text);letter-spacing:-.02em;line-height:1.1;background:none;border:none;padding:0;margin:0;font-family:inherit;display:flex;align-items:center;gap:8px;cursor:pointer}
+/* Title (build n8): tap "Shopping" to show or hide My ID */
+.ti .chev{color:var(--muted);transition:transform .2s}
+.ti.open .chev{transform:rotate(180deg)}
+#idbar{display:none}
+#idbar.show{display:flex}
 .ts{display:flex;margin-top:4px}
 .tb{flex:1;background:none;border:none;color:var(--muted);padding:10px 0;font-size:12px;font-weight:500;cursor:pointer;border-bottom:2px solid transparent;display:flex;align-items:center;justify-content:center;gap:5px}
 .tb.a{color:var(--accent);border-bottom-color:var(--accent)}
@@ -37,6 +41,12 @@ input::placeholder{color:var(--muted)}
 .ib{width:40px;height:40px;border-radius:11px;border:1.5px solid var(--fill);background:var(--card);color:var(--accent);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}
 .ib.ma{background:var(--accent);color:var(--on-accent);border-color:var(--accent);animation:pu 1.2s ease infinite}
 .ib.pa{border-color:var(--accent);background:var(--fill)}
+/* Microphone (build n8): bigger and orange; idle solid, listening darker with an orange pulse, paused hollow */
+#micBtn{width:48px;height:48px;border-radius:14px;background:#FF9500;border-color:#FF9500;color:#FFFFFF}
+#micBtn svg{width:24px;height:24px}
+#micBtn.ma{background:#D9480F;border-color:#D9480F;color:#FFFFFF;animation:pum 1.2s ease infinite}
+#micBtn.pa{background:var(--card);border-color:#FF9500;color:#FF9500}
+@keyframes pum{0%{box-shadow:0 0 0 0 rgba(255,149,0,.55)}70%{box-shadow:0 0 0 10px rgba(255,149,0,0)}100%{box-shadow:0 0 0 0 rgba(255,149,0,0)}}
 .ab{padding:11px 14px;border-radius:12px;border:none;background:var(--accent);color:var(--on-accent);font-size:13px;font-weight:600;cursor:pointer;flex-shrink:0}
 .vt{margin-top:6px;padding:7px 12px;border-radius:9px;background:var(--fill);color:var(--accent);font-size:12px;font-weight:500;display:flex;align-items:center;gap:7px}
 .vd{width:7px;height:7px;border-radius:50%;background:var(--danger);animation:bl 1s ease infinite;flex-shrink:0}
@@ -102,7 +112,7 @@ input::placeholder{color:var(--muted)}
 </head>
 <body>
 <div class="hd">
-  <div class="ht"><div class="ti">Shopping List</div><div class="su">Curated with care</div></div>
+  <div class="ht"><button type="button" class="ti" id="tiBtn" onclick="tgId()" aria-expanded="false" aria-label="Shopping: show or hide My ID">Shopping<svg class="chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
   <div class="id-bar" id="idbar"></div>
   <div class="ts" id="tabs"></div>
 </div>
@@ -111,7 +121,6 @@ input::placeholder{color:var(--muted)}
     <input type="text" id="mi" placeholder="Add an item..." autocomplete="off" enterkeyhint="done" onkeydown="if(event.key==='Enter'){addS();}">
     <button class="ib" id="camBtn" onclick="pPh()" aria-label="Add a photo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
     <button class="ib" id="micBtn" onclick="tgV()" aria-label="Voice input"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
-    <button class="ab" onclick="addS()">Add</button>
   </div>
   <div id="vs"></div>
   <div id="pp"></div>
@@ -138,7 +147,7 @@ input::placeholder{color:var(--muted)}
 // One file, plain old-style JavaScript (var and function only) so it runs on any iPhone.
 // The list lives on the phone (localStorage); the online database holds a backup of it and
 // carries lists sent from one phone to the other.
-var BUILD='n7';
+var BUILD='n8';
 
 // ---- Errors are shown, never swallowed silently ----
 window.onerror=function(msg,src,line){try{showErr('Error: '+msg+' (line '+line+')');}catch(e){}};
@@ -529,6 +538,7 @@ var ICON_UNDO='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" strok
 var ICON_SEND='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>';
 var ICON_GEAR='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 
+function tgId(){var b=document.getElementById('idbar'),t=document.getElementById('tiBtn');if(!b||!t)return;var on=!/ show/.test(b.className);b.className='id-bar'+(on?' show':'');t.className='ti'+(on?' open':'');t.setAttribute('aria-expanded',on?'true':'false');}
 function setHTML(id,h){var el=document.getElementById(id);if(el)el.innerHTML=h;}
 function split(){
   // active = still to buy (an item stays visible while its tick animation runs)
