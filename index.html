@@ -49,10 +49,10 @@ input::placeholder{color:var(--muted)}
 .stb{background:var(--accent);border:none;color:var(--on-accent);padding:9px 14px;border-radius:11px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;display:flex;align-items:center}
 .cg{margin-top:14px}
 .ch{display:flex;align-items:center;gap:7px;margin-bottom:5px;padding-left:3px}
-.cd{width:7px;height:7px;border-radius:50%;background:var(--accent);flex-shrink:0}
-.cn{font-size:12px;font-weight:600;color:var(--accent);letter-spacing:.05em;text-transform:uppercase;flex:1}
+.cd{width:9px;height:9px;border-radius:3px;background:var(--tag,var(--accent));flex-shrink:0}
+.cn{font-size:12px;font-weight:600;color:var(--tag,var(--accent));letter-spacing:.05em;text-transform:uppercase;flex:1}
 .cc{font-size:11px;color:var(--faint);font-weight:500}
-.it{display:flex;align-items:center;gap:9px;padding:10px 11px;background:var(--card);border-radius:12px;margin-bottom:4px;cursor:pointer;min-height:44px}
+.it{display:flex;align-items:center;gap:9px;padding:10px 11px;background:var(--card);border-left:4px solid var(--tag,transparent);border-radius:12px;margin-bottom:4px;cursor:pointer;min-height:44px}
 .it.cki{animation:co .35s ease forwards}
 .it.cpl{opacity:.8}
 .ci{width:20px;height:20px;border-radius:50%;border:2px solid var(--ring);display:flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -93,6 +93,11 @@ input::placeholder{color:var(--muted)}
 .bar{position:fixed;left:0;right:0;z-index:2500;color:#fff;text-align:center}
 #errbar{top:0;background:#B00020;font-size:12px;padding:8px 12px;word-break:break-word}
 #updbar{bottom:0;background:var(--accent);font-size:14px;font-weight:600;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));cursor:pointer}
+/* Section colours (build n7): one colour per shop area, set on each section as --tag */
+.c-gr{--tag:#2B8A3E}.c-bl{--tag:#1971C2}.c-rd{--tag:#C92A2A}.c-am{--tag:#B35C00}.c-br{--tag:#8B5E3C}.c-cy{--tag:#0C8599}.c-in{--tag:#5F3DC4}.c-or{--tag:#D9480F}.c-li{--tag:#5C940D}.c-sl{--tag:#5C677D}.c-pu{--tag:#9C36B5}.c-ot{--tag:#8E8E93}
+@media (prefers-color-scheme: dark){
+.c-gr{--tag:#69DB7C}.c-bl{--tag:#74C0FC}.c-rd{--tag:#FF8787}.c-am{--tag:#FFC078}.c-br{--tag:#D4A373}.c-cy{--tag:#66D9E8}.c-in{--tag:#B197FC}.c-or{--tag:#FFA94D}.c-li{--tag:#A9E34B}.c-sl{--tag:#A5B4C8}.c-pu{--tag:#E599F7}.c-ot{--tag:#8E8E93}
+}
 </style>
 </head>
 <body>
@@ -113,7 +118,7 @@ input::placeholder{color:var(--muted)}
 </div>
 <div class="la" id="list"></div>
 <div class="la" id="lukasWrap">
-  <div class="lk">
+  <div class="lk c-pu">
     <div class="ch"><span class="cd"></span><span class="cn">Lukas</span><span class="cc" id="lkCount">0</span></div>
     <div id="lkItems"></div>
     <div class="ir" style="margin-top:6px">
@@ -133,7 +138,7 @@ input::placeholder{color:var(--muted)}
 // One file, plain old-style JavaScript (var and function only) so it runs on any iPhone.
 // The list lives on the phone (localStorage); the online database holds a backup of it and
 // carries lists sent from one phone to the other.
-var BUILD='n6';
+var BUILD='n7';
 
 // ---- Errors are shown, never swallowed silently ----
 window.onerror=function(msg,src,line){try{showErr('Error: '+msg+' (line '+line+')');}catch(e){}};
@@ -543,6 +548,18 @@ function groups(items){
   var out=[];for(i=0;i<keys.length;i++)out.push({c:keys[i],items:g[keys[i]]});
   return out;
 }
+// ---- Section colours (build n7): sections in the same part of the shop share a colour ----
+var TAGS={'Produce':'c-gr','Fresh Herbs & Aromatics':'c-gr',
+  'Chilled & Dairy':'c-bl','Eggs':'c-bl','Plant-Based Chilled':'c-bl',
+  'Meat':'c-rd','Poultry':'c-rd','Fish & Seafood':'c-rd','Charcuterie & Cured Meats':'c-rd',
+  'Bread & Bakery':'c-am','Breakfast Foods':'c-am',
+  'Pantry Staples':'c-br','Rice, Pasta, Grains & Legumes':'c-br','Oils, Vinegars & Condiments':'c-br','Canned & Preserved Goods':'c-br','Snacks':'c-br','Sweets & Desserts':'c-br',
+  'Frozen Foods':'c-cy',
+  'Water, Juices & Soft Drinks':'c-in','Coffee, Tea & Specialty':'c-in','Wine, Beer & Spirits':'c-in',
+  'Ready-Made & Convenience':'c-or','Special Diet & Health':'c-li',
+  'Household':'c-sl','Personal Care':'c-sl','Baby & Kids':'c-sl','Pet':'c-sl',
+  'Lukas':'c-pu'};
+function tagCls(c){return TAGS.hasOwnProperty(c)?TAGS[c]:'c-ot';}
 function rowActive(it){
   var on=!!anim[it.id];
   var h='<div class="it'+(on?' cki':'')+'" onclick="chkOff('+it.id+')"><div class="ci'+(on?' on':'')+'">'+(on?ICON_CHECK:'')+'</div><span class="tx'+(on?' off':'')+'">'+esc(it.text)+'</span>';
@@ -585,7 +602,7 @@ function R(){
     if(o.act.length===0)h+='<div class="em">Your list is empty</div>';
     gs=groups(o.act);
     for(i=0;i<gs.length;i++){
-      h+='<div class="cg"><div class="ch"><span class="cd"></span><span class="cn">'+esc(gs[i].c)+'</span><span class="cc">'+gs[i].items.length+'</span></div>';
+      h+='<div class="cg '+tagCls(gs[i].c)+'"><div class="ch"><span class="cd"></span><span class="cn">'+esc(gs[i].c)+'</span><span class="cc">'+gs[i].items.length+'</span></div>';
       for(j=0;j<gs[i].items.length;j++)h+=rowActive(gs[i].items[j]);
       h+='</div>';
     }
@@ -600,7 +617,7 @@ function R(){
     }else{h+='<div class="em">No completed items</div>';}
     gs=groups(o.dn);
     for(i=0;i<gs.length;i++){
-      h+='<div class="cg"><div class="ch"><span class="cd"></span><span class="cn">'+esc(gs[i].c)+'</span></div>';
+      h+='<div class="cg '+tagCls(gs[i].c)+'"><div class="ch"><span class="cd"></span><span class="cn">'+esc(gs[i].c)+'</span></div>';
       for(j=0;j<gs[i].items.length;j++)h+=rowDone(gs[i].items[j]);
       h+='</div>';
     }
