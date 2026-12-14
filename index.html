@@ -147,7 +147,7 @@ input::placeholder{color:var(--muted)}
 // One file, plain old-style JavaScript (var and function only) so it runs on any iPhone.
 // The list lives on the phone (localStorage); the online database holds a backup of it and
 // carries lists sent from one phone to the other.
-var BUILD='n8';
+var BUILD='n9';
 
 // ---- Errors are shown, never swallowed silently ----
 window.onerror=function(msg,src,line){try{showErr('Error: '+msg+' (line '+line+')');}catch(e){}};
@@ -489,7 +489,7 @@ function getTarget(){try{return localStorage.getItem('sl3_target')||'';}catch(e)
 function setupSend(){
   closeSend();
   var d=document.createElement('div');d.className='sheet';d.id='sendOv';
-  d.innerHTML='<div class="sheet-hd"><div class="sheet-ti">Send to R</div><button class="sheet-x" onclick="closeSend()" aria-label="Close">&times;</button></div>'
+  d.innerHTML='<div class="sheet-hd"><div class="sheet-ti">Send to MJ</div><button class="sheet-x" onclick="closeSend()" aria-label="Close">&times;</button></div>'
   +'<div class="sheet-body">'
   +'<div class="card"><div class="card-n">Your ID</div><div class="bigid">'+esc(devId)+'</div>'
   +'<div class="card-p" style="margin:0">Give this ID to the person who should be able to send you their list.</div></div>'
@@ -603,9 +603,9 @@ function R(){
     if(n>0){
       h+='<div class="sbar">';
       if(getTarget()){
-        h+='<button class="sndb" onclick="sendToR()">'+ICON_SEND+'Send to R ('+n+')</button><button class="ib" onclick="setupSend()" aria-label="Send settings">'+ICON_GEAR+'</button>';
+        h+='<button class="sndb" onclick="sendToR()">'+ICON_SEND+'Send to MJ ('+n+')</button><button class="ib" onclick="setupSend()" aria-label="Send settings">'+ICON_GEAR+'</button>';
       }else{
-        h+='<button class="stb" onclick="setupSend()">'+ICON_SEND+'Set up Send to R</button>';
+        h+='<button class="stb" onclick="setupSend()">'+ICON_SEND+'Set up Send to MJ</button>';
       }
       h+='</div>';
     }
