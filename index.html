@@ -147,7 +147,7 @@ input::placeholder{color:var(--muted)}
 // One file, plain old-style JavaScript (var and function only) so it runs on any iPhone.
 // The list lives on the phone (localStorage); the online database holds a backup of it and
 // carries lists sent from one phone to the other.
-var BUILD='n11';
+var BUILD='n12';
 
 // ---- Errors are shown, never swallowed silently ----
 window.onerror=function(msg,src,line){try{showErr('Error: '+msg+' (line '+line+')');}catch(e){}};
@@ -761,14 +761,16 @@ function showPh(id,ev){
 //  (1) Tapping the microphone while it listens does not close the session. It PAUSES: the session stays
 //      open, what it hears is ignored, and a tap continues at once with nothing to re-open. The pause is
 //      shown on screen, ends by itself after V_PAUSE_MS, and can be ended at once by tapping the message.
-//  (2) A later session that starts too fast (V_FAST_START), gives no answer or cannot start is not waited
-//      for. The logs up to 23 December 2026 show that waiting does not help (still deaf after 20 s, 4 minutes
-//      and 2 hours), while the first session after a page load worked every time. So the page reloads itself
-//      (vRefresh), keeping what was typed, and asks for one more tap. Without a connection it does not
-//      reload, because the app could not come back; it points to the keyboard's microphone instead.
+//  (2) A session that starts too fast (V_FAST_START) is deaf, also as the first one on a page (proved on
+//      23 December 2026 at 21:57). Waiting on the same page does not help (still deaf after 20 s, 4 minutes and
+//      2 hours). A new page helped after 68 s and after 3 minutes, but not 8 s after a deaf start. So the page
+//      reloads itself once (vRefresh), keeping what was typed, and asks for one more tap. If that session is
+//      deaf too, the app says so at once and points to the keyboard's microphone; it reloads again only when
+//      V_AGAIN_MS have passed. No sure cure is known. Without a connection it never reloads.
 //  (3) Every tap and event (no words) is logged to diag/<phone ID>, so the next change rests on evidence.
-var V_MIN_GAP=1000;       // shortest pause between the end of one session and the start of the next
-var V_FAST_START=120;     // a "started" report sooner than this (not on the page's first session) = deaf
+var V_MIN_GAP=6000;       // shortest pause between the end of one session and the start of the next
+var V_FAST_START=120;     // a "started" report sooner than this = deaf (healthy first sessions took 1 s or more)
+var V_AGAIN_MS=60000;     // after a refresh that did not help, no new refresh for this long
 var V_NET_MS=5000;        // how long to wait for the connection check before a refresh
 var V_PAUSE_MS=60000;     // how long a paused session is kept open
 var listening=false,recog=null,vmsg='';
@@ -776,7 +778,7 @@ var vPaused=false,vPauseTm=null;
 var vRun=false;           // start() was called and that session has not reported its end
 var vSess=null,vSessions=0,vFail=0,vInTap=false,vLastErr='',vNotBefore=0,vEndedAt=0,vTimer=null,vtm=null;
 var vRefreshing=false;     // the page is about to reload itself
-var vFresh=false,vWorked=false; // this page came from such a reload; a session has started properly on it
+var vFresh=false,vFreshAt=0,vWorked=false; // this page came from such a reload; a session has started properly on it
 var vLog=[],vLogId=0,vT0=Date.now();
 function vlog(s){if(vLog.length<300)vLog.push((Date.now()-vT0)+' '+s);}
 function vFlush(){
@@ -855,7 +857,7 @@ function vArm(){
 function vGiveUp(){
   listening=false;vPaused=false;vlog('gave up: '+vLastErr);
   // stays on screen until the next tap
-  vShow('Voice stopped'+(vLastErr?' ('+vLastErr+')':'')+'. Use the microphone key on the keyboard, or try again later.',false);
+  vShow('Voice stopped'+(vLastErr?' ('+vLastErr+')':'')+'. Use the microphone key on the keyboard, or try again in a few minutes.',false);
   vFlush();
 }
 function vRefresh(why){
@@ -864,7 +866,7 @@ function vRefresh(why){
   clearTimeout(vTimer);vTimer=null;clearTimeout(vPauseTm);vPauseTm=null;
   if(vSess)clearTimeout(vSess.wd);
   listening=false;vPaused=false;vLastErr=why;
-  if(vFresh&&!vWorked){vGiveUp();return;} // a refresh has just been tried and did not help
+  if(vFresh&&!vWorked&&Date.now()-vFreshAt<V_AGAIN_MS){vGiveUp();return;} // a refresh has just been tried and did not help
   function go(ok){
     if(done)return;
     done=true;clearTimeout(tm);
@@ -901,16 +903,26 @@ function vRestore(){
   var k=null;
   try{k=JSON.parse(sessionStorage.getItem('sl3_mic'));sessionStorage.removeItem('sl3_mic');}catch(e){}
   if(!k)return;
-  vFresh=true;photo=k.photo||null;tab=k.tab==='completed'?'completed':'shopping';R();
+  vFresh=true;vFreshAt=Date.now();photo=k.photo||null;tab=k.tab==='completed'?'completed':'shopping';R();
   var mi=document.getElementById('mi'),l=document.getElementById('lmi');
   if(mi)mi.value=k.mi||'';
   if(l)l.value=k.lmi||'';
-  vShow('Microphone ready - tap it and speak',false);
+  vShow('Page refreshed - tap the microphone to try again',false);
   try{window.scrollTo(0,k.y||0);}catch(e){}
+}
+function vEnded(){
+  // The time is kept across page loads, so the log can show how long the microphone had been free
+  vEndedAt=Date.now();
+  try{localStorage.setItem('sl3_vend',String(vEndedAt));}catch(e){}
+}
+function vFree(){
+  var t=0;
+  try{t=Number(localStorage.getItem('sl3_vend'))||0;}catch(e){}
+  return t?', microphone free for '+(Math.round((Date.now()-t)/100)/10)+' s':'';
 }
 function vDrop(){
   // Forget the recognizer completely; the next session gets a new one
-  var o=recog;recog=null;vRun=false;vEndedAt=Date.now();
+  var o=recog;recog=null;vRun=false;vEnded();
   if(o){o.onstart=o.onresult=o.onerror=o.onend=null;try{o.abort();}catch(ex){}}
 }
 function vMake(){
@@ -923,7 +935,7 @@ function vMake(){
     if(r!==recog||!vSess)return;
     var s=vSess,lat=Date.now()-s.at;
     s.alive=true;vlog('start +'+lat);
-    if(vSessions>1&&lat<V_FAST_START){
+    if(lat<V_FAST_START){
       // the deaf case: never show "Listening..." for it
       vlog('deaf start (too fast)');
       clearTimeout(s.wd);vDrop();
@@ -953,7 +965,7 @@ function vMake(){
   };
   r.onend=function(){
     if(r!==recog)return;
-    vlog('end');vRun=false;vEndedAt=Date.now();vNotBefore=vEndedAt+V_MIN_GAP;
+    vlog('end');vRun=false;vEnded();vNotBefore=vEndedAt+V_MIN_GAP;
     if(vPaused){vPaused=false;clearTimeout(vPauseTm);vPauseTm=null;vlog('ended while paused');}
     var s=vSess;
     if(s){clearTimeout(s.wd);s.flush();} // words heard but not yet turned into an item are kept
@@ -980,7 +992,7 @@ function vBegin(){
   vSess=s;vSessions++;
   try{
     r.start();vRun=true;
-    vlog('start() called, session '+vSessions+', '+(vEndedAt?(Math.round((Date.now()-vEndedAt)/100)/10)+' s after the last one ended':'first on this page')+', from a '+(vInTap?'tap':'timer'));
+    vlog('start() called, session '+vSessions+', '+(vEndedAt?(Math.round((Date.now()-vEndedAt)/100)/10)+' s after the last one ended':'first on this page')+', from a '+(vInTap?'tap':'timer')+vFree());
   }
   catch(ex){
     vlog('start() threw '+String((ex&&ex.name)||ex));vLastErr='could not start';
