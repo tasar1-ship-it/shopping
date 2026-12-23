@@ -67,7 +67,7 @@ input::placeholder{color:var(--muted)}
 .it.cpl{opacity:.8}
 .ci{width:20px;height:20px;border-radius:50%;border:2px solid var(--ring);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .ci.on{background:var(--accent);border-color:var(--accent)}
-.tx{flex:1;font-size:15px;color:var(--text2);line-height:1.3;word-break:break-word}
+.tx{flex:1;font-size:17px;color:var(--text2);line-height:1.3;word-break:break-word}
 .tx.off{color:var(--muted);text-decoration:line-through}
 .qg{background:var(--fill);color:var(--accent);font-size:11px;font-weight:700;padding:2px 7px;border-radius:7px;flex-shrink:0}
 .db{width:34px;height:34px;border-radius:7px;border:none;background:transparent;color:var(--faint);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -147,7 +147,7 @@ input::placeholder{color:var(--muted)}
 // One file, plain old-style JavaScript (var and function only) so it runs on any iPhone.
 // The list lives on the phone (localStorage); the online database holds a backup of it and
 // carries lists sent from one phone to the other.
-var BUILD='n9';
+var BUILD='n10';
 
 // ---- Errors are shown, never swallowed silently ----
 window.onerror=function(msg,src,line){try{showErr('Error: '+msg+' (line '+line+')');}catch(e){}};
@@ -761,18 +761,22 @@ function showPh(id,ev){
 //  (1) Tapping the microphone while it listens does not close the session. It PAUSES: the session stays
 //      open, what it hears is ignored, and a tap continues at once with nothing to re-open. The pause is
 //      shown on screen, ends by itself after V_PAUSE_MS, and can be ended at once by tapping the message.
-//  (2) When a session really has to be re-opened, a "started" report faster than V_FAST_START is treated as
-//      the deaf case: the app says so, waits, and tries again with a new recognizer - it never shows
-//      "Listening..." for a session it has reason to believe is deaf.
+//  (2) A later session that starts too fast (V_FAST_START), gives no answer or cannot start is not waited
+//      for. The logs up to 23 December 2026 show that waiting does not help (still deaf after 20 s, 4 minutes
+//      and 2 hours), while the first session after a page load worked every time. So the page reloads itself
+//      (vRefresh), keeping what was typed, and asks for one more tap. Without a connection it does not
+//      reload, because the app could not come back; it points to the keyboard's microphone instead.
 //  (3) Every tap and event (no words) is logged to diag/<phone ID>, so the next change rests on evidence.
-var V_MIN_GAP=6000;       // shortest pause between the end of one session and the start of the next
+var V_MIN_GAP=1000;       // shortest pause between the end of one session and the start of the next
 var V_FAST_START=120;     // a "started" report sooner than this (not on the page's first session) = deaf
-var V_RETRY_WAITS=[20000,30000]; // pauses before trying again after a deaf start
+var V_NET_MS=5000;        // how long to wait for the connection check before a refresh
 var V_PAUSE_MS=60000;     // how long a paused session is kept open
 var listening=false,recog=null,vmsg='';
 var vPaused=false,vPauseTm=null;
 var vRun=false;           // start() was called and that session has not reported its end
-var vSess=null,vSessions=0,vFail=0,vRetry=0,vHeld=false,vInTap=false,vLastErr='',vNotBefore=0,vEndedAt=0,vTimer=null,vtm=null;
+var vSess=null,vSessions=0,vFail=0,vInTap=false,vLastErr='',vNotBefore=0,vEndedAt=0,vTimer=null,vtm=null;
+var vRefreshing=false;     // the page is about to reload itself
+var vFresh=false,vWorked=false; // this page came from such a reload; a session has started properly on it
 var vLog=[],vLogId=0,vT0=Date.now();
 function vlog(s){if(vLog.length<300)vLog.push((Date.now()-vT0)+' '+s);}
 function vFlush(){
@@ -790,10 +794,11 @@ function showVM(m){vShow(m,false);clearTimeout(vtm);vtm=setTimeout(function(){if
 function tgV(){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){showVM('Voice input is not available in this browser');return;}
+  if(vRefreshing)return;
   if(listening){vPause();return;}
   if(vPaused){vResume();return;}
-  listening=true;vFail=0;vRetry=0;vHeld=false;vLastErr='';
-  vLogId=Date.now();vLog=[];vT0=Date.now();vlog('tap on, build '+BUILD);
+  listening=true;vFail=0;vLastErr='';
+  vLogId=Date.now();vLog=[];vT0=Date.now();vlog('tap on, build '+BUILD+(vFresh?', page refreshed for the microphone':''));
   setTimeout(vFlush,8000); // save the log even if the microphone is never switched off
   vInTap=true;vArm();vInTap=false;
 }
@@ -840,7 +845,7 @@ function vArm(){
   var wait=vNotBefore-Date.now();
   if(wait>0){
     var secs=Math.ceil(wait/1000);
-    vShow(vHeld?('The iPhone is still holding the microphone - trying again in '+secs+' s'):('Microphone ready in '+secs+' s'),false);
+    vShow('Microphone ready in '+secs+' s',false);
     vTimer=setTimeout(vArm,wait>1000?1000:wait);
     return;
   }
@@ -850,8 +855,58 @@ function vArm(){
 function vGiveUp(){
   listening=false;vPaused=false;vlog('gave up: '+vLastErr);
   // stays on screen until the next tap
-  vShow('Voice stopped'+(vLastErr?' ('+vLastErr+')':'')+'. Try the microphone again in a minute, or use the microphone key on the keyboard.',false);
+  vShow('Voice stopped'+(vLastErr?' ('+vLastErr+')':'')+'. Use the microphone key on the keyboard, or try again later.',false);
   vFlush();
+}
+function vRefresh(why){
+  // Get a working microphone by loading the page again - only when the app can come back with everything
+  var tm=null,done=false;
+  clearTimeout(vTimer);vTimer=null;clearTimeout(vPauseTm);vPauseTm=null;
+  if(vSess)clearTimeout(vSess.wd);
+  listening=false;vPaused=false;vLastErr=why;
+  if(vFresh&&!vWorked){vGiveUp();return;} // a refresh has just been tried and did not help
+  function go(ok){
+    if(done)return;
+    done=true;clearTimeout(tm);
+    if(ok&&!vSaved()){ok=false;vLastErr='phone storage is full';}
+    if(!ok){vRefreshing=false;vGiveUp();return;}
+    if(!vKeep()){vRefreshing=false;vLastErr='phone storage is full';vGiveUp();return;}
+    // if the reload itself gets stuck on a weak signal, the button must work again
+    setTimeout(function(){vRefreshing=false;vShow('',false);},8000);
+    location.reload();
+  }
+  vRefreshing=true;vlog('refresh: '+why);vFlush();
+  vShow('Refreshing the microphone...',false);
+  tm=setTimeout(function(){vLastErr='no connection';go(false);},V_NET_MS);
+  try{
+    var x=new XMLHttpRequest();
+    x.open('GET','version.json?m='+Date.now(),true);
+    x.onload=function(){if(x.status!==200)vLastErr='no connection';go(x.status===200);};
+    x.onerror=function(){vLastErr='no connection';go(false);};
+    x.send();
+  }catch(e){vLastErr='no connection';go(false);}
+}
+function vSaved(){
+  // True if the phone's storage holds the whole list, photos included
+  syncFromPhone();saveLocal();
+  try{return localStorage.getItem('sl3_s')===JSON.stringify(shop);}catch(e){return false;}
+}
+function vKeep(){
+  // What is not part of the list yet: typed text, a waiting photo, the scroll position. False if it cannot be kept.
+  var mi=document.getElementById('mi'),l=document.getElementById('lmi');
+  var k={mi:mi?mi.value:'',lmi:l?l.value:'',photo:photo,tab:tab,y:window.pageYOffset||0};
+  try{sessionStorage.setItem('sl3_mic',JSON.stringify(k));return true;}catch(e){return false;}
+}
+function vRestore(){
+  var k=null;
+  try{k=JSON.parse(sessionStorage.getItem('sl3_mic'));sessionStorage.removeItem('sl3_mic');}catch(e){}
+  if(!k)return;
+  vFresh=true;photo=k.photo||null;tab=k.tab==='completed'?'completed':'shopping';R();
+  var mi=document.getElementById('mi'),l=document.getElementById('lmi');
+  if(mi)mi.value=k.mi||'';
+  if(l)l.value=k.lmi||'';
+  vShow('Microphone ready - tap it and speak',false);
+  try{window.scrollTo(0,k.y||0);}catch(e){}
 }
 function vDrop(){
   // Forget the recognizer completely; the next session gets a new one
@@ -870,22 +925,20 @@ function vMake(){
     s.alive=true;vlog('start +'+lat);
     if(vSessions>1&&lat<V_FAST_START){
       // the deaf case: never show "Listening..." for it
-      vlog('deaf start (too fast), attempt '+(vRetry+1));
+      vlog('deaf start (too fast)');
       clearTimeout(s.wd);vDrop();
       if(!listening){vPaused=false;clearTimeout(vPauseTm);vPauseTm=null;vShow('',false);return;}
-      if(vRetry>=V_RETRY_WAITS.length){vLastErr='the iPhone is not releasing the microphone';vGiveUp();return;}
-      vHeld=true;vNotBefore=Date.now()+V_RETRY_WAITS[vRetry];vRetry++;
-      vArm();
+      vRefresh('the iPhone is not releasing the microphone');
       return;
     }
-    vHeld=false;
+    vWorked=true;
     if(listening)vShow('Listening...',true);
   };
   r.onresult=function(e){
     if(r!==recog||!vSess)return;
     vSess.alive=true;
     if(vPaused){vSess.skip(e);return;} // paused: what is heard now is ignored for good
-    vSess.got=true;vFail=0;vRetry=0;
+    vSess.got=true;vFail=0;
     var last=e.results[e.results.length-1];
     vlog('result '+(last&&last.isFinal?'final':'draft')+' n'+e.results.length);
     vSess.res(e);
@@ -912,7 +965,7 @@ function vMake(){
     // A session that dies at once without hearing anything, several times in a row, means the
     // microphone is not really working: say so instead of pretending to listen.
     if(s&&!s.got&&(Date.now()-s.at)<1500){vFail++;}else{vFail=0;}
-    if(vFail>=3){vGiveUp();return;}
+    if(vFail>=3){vRefresh(vLastErr);return;}
     vArm();
   };
   return r;
@@ -932,7 +985,7 @@ function vBegin(){
   catch(ex){
     vlog('start() threw '+String((ex&&ex.name)||ex));vLastErr='could not start';
     vFail++;vDrop();vNotBefore=Date.now()+V_MIN_GAP;
-    if(vFail>=3){vGiveUp();return;}
+    if(vSessions>1){vRefresh(vLastErr);return;}
     vArm();
     return;
   }
@@ -941,7 +994,7 @@ function vBegin(){
     if(vSess!==s||s.alive||!listening)return;
     vlog('no sign of life after start()');vLastErr='no answer from the microphone';
     vFail++;vDrop();vNotBefore=Date.now()+V_MIN_GAP;
-    if(vFail>=3){vGiveUp();return;}
+    if(vSessions>1){vRefresh(vLastErr);return;}
     vArm();
   },4000);
 }
@@ -1119,6 +1172,7 @@ document.addEventListener('visibilitychange',function(){if(document.visibilitySt
 ld();
 fbStart();
 R();
+vRestore();
 checkBuild();
 
 </script>
